@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=42"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linux-policy-routing-state-validator"
+version = "1.0.0"
+description = "Offline policy-routing state machine and persistent snapshot comparator"
+readme = "README.md"
+requires-python = ">=3.8.2"
+dependencies = []
+
+[tool.setuptools]
+packages = ["policy_routing"]

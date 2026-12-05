@@ -1,0 +1,307 @@
+{
+  "scenario_id": "migration-mark-reuse-table-race",
+  "description": "Offline simulation of a migrated host with legacy fwmark rules, overlapping tables, established connection caches, a table deletion race and a rule rollback.",
+  "cache_mode": "sticky",
+  "initial": {
+    "rules": [
+      {
+        "id": "legacy-fwmark-100",
+        "priority": 1000,
+        "fwmark": 100,
+        "table": "mgmt",
+        "tags": ["legacy", "migration"],
+        "metadata": {"source": "pre-migration-host"}
+      },
+      {
+        "id": "legacy-iif-mgmt",
+        "priority": 1100,
+        "ingress_interface": "mgmt0",
+        "table": "mgmt",
+        "tags": ["legacy", "migration"]
+      },
+      {
+        "id": "biz-fwmark-200",
+        "priority": 950,
+        "fwmark": 200,
+        "table": "biz"
+      },
+      {
+        "id": "main-default",
+        "priority": 32766,
+        "table": "main"
+      }
+    ],
+    "tables": [
+      {
+        "id": "biz",
+        "name": "business",
+        "routes": [
+          {
+            "route_id": "biz-specific-10-10",
+            "destination": "10.10.0.0/16",
+            "next_hop": "10.10.0.2",
+            "interface": "biz0",
+            "metric": 20
+          },
+          {
+            "route_id": "biz-default",
+            "destination": "0.0.0.0/0",
+            "next_hop": "10.10.0.1",
+            "interface": "biz0",
+            "metric": 100
+          }
+        ]
+      },
+      {
+        "id": "mgmt",
+        "name": "management",
+        "routes": [
+          {
+            "route_id": "mgmt-specific-10-10",
+            "destination": "10.10.0.0/16",
+            "next_hop": "10.20.0.2",
+            "interface": "mgmt0",
+            "metric": 20
+          },
+          {
+            "route_id": "mgmt-default",
+            "destination": "0.0.0.0/0",
+            "next_hop": "10.20.0.1",
+            "interface": "mgmt0",
+            "metric": 100
+          }
+        ]
+      },
+      {
+        "id": "main",
+        "name": "main",
+        "routes": [
+          {
+            "route_id": "main-default",
+            "destination": "0.0.0.0/0",
+            "next_hop": "192.168.1.1",
+            "interface": "eth0",
+            "metric": 200
+          }
+        ]
+      }
+    ],
+    "connections": [
+      {
+        "connection_id": "conn-established-1",
+        "state": "established",
+        "table_id": "mgmt",
+        "rule_id": "legacy-fwmark-100",
+        "mark": 100,
+        "fwmark": 100,
+        "destination": "10.10.1.20",
+        "next_hop": "10.20.0.2",
+        "interface": "mgmt0"
+      },
+      {
+        "connection_id": "conn-established-2",
+        "state": "established",
+        "table_id": "mgmt",
+        "rule_id": "legacy-iif-mgmt",
+        "destination": "10.10.1.40",
+        "interface": "mgmt0"
+      }
+    ]
+  },
+  "events": [
+    {
+      "seq": 1,
+      "type": "rule_added",
+      "rule": {
+        "id": "biz-fwmark-300",
+        "priority": 800,
+        "fwmark": 300,
+        "table": "biz",
+        "tags": ["migration-new"]
+      }
+    },
+    {
+      "seq": 2,
+      "type": "rule_added",
+      "rule": {
+        "id": "biz-fwmark-100",
+        "priority": 900,
+        "fwmark": 100,
+        "table": "biz",
+        "tags": ["migration-new"]
+      }
+    },
+    {
+      "seq": 3,
+      "type": "rule_deleted",
+      "rule_id": "legacy-fwmark-100"
+    },
+    {
+      "seq": 4,
+      "type": "table_deleted",
+      "table_id": "mgmt"
+    },
+    {
+      "seq": 5,
+      "type": "rule_rollback",
+      "rule": {
+        "id": "legacy-fwmark-100",
+        "priority": 1000,
+        "fwmark": 100,
+        "table": "mgmt",
+        "tags": ["legacy", "migration"]
+      }
+    }
+  ],
+  "traffic_samples": [
+    {
+      "id": "flow-late-before-rule",
+      "at_step": 0,
+      "destination": "10.10.2.30",
+      "source": "172.16.0.10",
+      "fwmark": 300,
+      "interface": "biz0",
+      "connection_id": "conn-late-300",
+      "connection_state": "new",
+      "expected_table": "biz",
+      "expected_next_hop": "10.10.0.2"
+    },
+    {
+      "id": "flow-late-after-rule",
+      "at_step": 1,
+      "destination": "10.10.2.30",
+      "source": "172.16.0.10",
+      "fwmark": 300,
+      "interface": "biz0",
+      "connection_id": "conn-late-300",
+      "connection_state": "new",
+      "expected_table": "biz",
+      "expected_next_hop": "10.10.0.2",
+      "expected_interface": "biz0"
+    },
+    {
+      "id": "flow-mark-reuse-new",
+      "at_step": 2,
+      "destination": "10.10.1.20",
+      "fwmark": 100,
+      "interface": "biz0",
+      "connection_id": "conn-reuse-100",
+      "connection_state": "new",
+      "expected_table": "biz",
+      "expected_next_hop": "10.10.0.2",
+      "expected_interface": "biz0"
+    },
+    {
+      "id": "flow-established-old-cache",
+      "at_step": 3,
+      "destination": "10.10.1.20",
+      "fwmark": 100,
+      "interface": "biz0",
+      "connection_id": "conn-established-1",
+      "connection_state": "established",
+      "expected_table": "biz",
+      "expected_next_hop": "10.10.0.2",
+      "expected_interface": "biz0"
+    },
+    {
+      "id": "flow-table-delete-race",
+      "at_step": 4,
+      "destination": "10.10.1.40",
+      "interface": "mgmt0",
+      "connection_id": "conn-established-2",
+      "connection_state": "established"
+    },
+    {
+      "id": "flow-rollback-table-race",
+      "at_step": 5,
+      "destination": "10.10.1.20",
+      "fwmark": 100,
+      "interface": "biz0",
+      "connection_id": "conn-established-1",
+      "connection_state": "established"
+    },
+    {
+      "id": "flow-residual-iif-new",
+      "at_step": 5,
+      "destination": "10.10.9.9",
+      "interface": "mgmt0",
+      "connection_id": "conn-mgmt-new",
+      "connection_state": "new"
+    },
+    {
+      "id": "flow-business-mark-200",
+      "at_step": 5,
+      "destination": "10.10.2.50",
+      "fwmark": 200,
+      "interface": "biz0",
+      "connection_id": "conn-business-200",
+      "connection_state": "new",
+      "expected_table": "biz",
+      "expected_next_hop": "10.10.0.2",
+      "expected_interface": "biz0"
+    },
+    {
+      "id": "flow-default-main",
+      "at_step": 5,
+      "destination": "8.8.8.8",
+      "fwmark": 999,
+      "interface": "eth0",
+      "connection_id": "conn-default",
+      "connection_state": "new",
+      "expected_table": "main",
+      "expected_next_hop": "192.168.1.1",
+      "expected_interface": "eth0"
+    }
+  ],
+  "desired_snapshot": {
+    "schema": "policy-routing-snapshot/v1",
+    "rules": [
+      {"id": "biz-fwmark-300", "priority": 800, "fwmark": 300, "table": "biz", "tags": ["migration-new"]},
+      {"id": "biz-fwmark-100", "priority": 900, "fwmark": 100, "table": "biz", "tags": ["migration-new"]},
+      {"id": "biz-fwmark-200", "priority": 950, "fwmark": 200, "table": "biz"},
+      {"id": "main-default", "priority": 32766, "table": "main"}
+    ],
+    "tables": [
+      {
+        "id": "biz",
+        "routes": [
+          {"route_id": "biz-specific-10-10", "destination": "10.10.0.0/16", "next_hop": "10.10.0.2", "interface": "biz0", "metric": 20},
+          {"route_id": "biz-default", "destination": "0.0.0.0/0", "next_hop": "10.10.0.1", "interface": "biz0", "metric": 100}
+        ]
+      },
+      {
+        "id": "main",
+        "routes": [
+          {"route_id": "main-default", "destination": "0.0.0.0/0", "next_hop": "192.168.1.1", "interface": "eth0", "metric": 200}
+        ]
+      }
+    ]
+  },
+  "persisted_snapshot": {
+    "schema": "policy-routing-snapshot/v1",
+    "rules": [
+      {"id": "legacy-fwmark-100", "priority": 1000, "fwmark": 100, "table": "mgmt", "tags": ["legacy", "migration"]},
+      {"id": "legacy-iif-mgmt", "priority": 1100, "ingress_interface": "mgmt0", "table": "mgmt", "tags": ["legacy", "migration"]},
+      {"id": "main-default", "priority": 32766, "table": "main"}
+    ],
+    "tables": [
+      {
+        "id": "mgmt",
+        "routes": [
+          {"route_id": "mgmt-specific-10-10", "destination": "10.10.0.0/16", "next_hop": "10.20.0.2", "interface": "mgmt0", "metric": 20},
+          {"route_id": "mgmt-default", "destination": "0.0.0.0/0", "next_hop": "10.20.0.1", "interface": "mgmt0", "metric": 100}
+        ]
+      },
+      {
+        "id": "main",
+        "routes": [
+          {"route_id": "main-default", "destination": "0.0.0.0/0", "next_hop": "192.168.1.1", "interface": "eth0", "metric": 200}
+        ]
+      }
+    ],
+    "connections": [
+      {"connection_id": "conn-established-1", "state": "established", "table_id": "mgmt", "rule_id": "legacy-fwmark-100"},
+      {"connection_id": "conn-established-2", "state": "established", "table_id": "mgmt", "rule_id": "legacy-iif-mgmt"}
+    ]
+  }
+}
